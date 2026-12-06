@@ -1,313 +1,337 @@
 #!/usr/bin/env python3
-"""Draw the 5 December 2026 world-news image (1024x1024 PNG).
+"""Render the 5 December 2026 world-news front page (1024x1024 PNG).
 
-Pure PIL, no network, no clock, no randomness: the same input always
-produces the same bytes. Run:  python3 draw_news.py [out.png]
+Deterministic Pillow drawing: fixed copy, fixed geometry, no network,
+no clock, no randomness, so every run writes identical bytes.
+Run:  python3 draw_news.py [out.png]
 """
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
-PAPER = (248, 244, 233)
-CARD = (255, 255, 255)
-INK = (27, 27, 27)
-MUTED = (90, 86, 76)
-RED = (179, 38, 30)
-BLUE = (31, 78, 121)
-TEAL = (20, 101, 90)
-GOLD = (201, 162, 39)
-SLATE = (62, 92, 118)
-PURPLE = (107, 79, 161)
-CRIMSON = (140, 29, 24)
-RULE = (180, 172, 156)
+PAGE = 1024
+MARGIN = 30
+CONTENT = PAGE - 2 * MARGIN
 
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+PALETTE = {
+    "paper": (248, 244, 233),
+    "card": (255, 255, 255),
+    "ink": (27, 27, 27),
+    "muted": (90, 86, 76),
+    "red": (179, 38, 30),
+    "blue": (31, 78, 121),
+    "teal": (20, 101, 90),
+    "gold": (201, 162, 39),
+    "slate": (62, 92, 118),
+    "crimson": (140, 29, 24),
+    "edge": (200, 192, 172),
+    "dark": (27, 27, 27),
+}
+
+FONT_FILES = {
+    "serif_b": "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+    "sans": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "sans_b": "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+}
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
+def load_font(kind, size):
+    return ImageFont.truetype(FONT_FILES[kind], size)
 
 
-def wrap(draw, text, fnt, max_w):
-    """Greedy word wrap by pixel width; returns list of lines."""
-    lines, cur = [], ""
+def wrap_text(canvas, text, fnt, width):
+    """Split text into lines that fit width (greedy, by pixel length)."""
+    out, current = [], ""
     for word in text.split(" "):
-        trial = (cur + " " + word).strip()
-        if draw.textlength(trial, font=fnt) <= max_w or not cur:
-            cur = trial
+        candidate = (current + " " + word).strip()
+        if not current or canvas.textlength(candidate, font=fnt) <= width:
+            current = candidate
         else:
-            lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
-    return lines
+            out.append(current)
+            current = word
+    if current:
+        out.append(current)
+    return out
 
 
-def text_block(draw, xy, lines, fnt, fill, leading):
-    x, y = xy
-    for ln in lines:
-        draw.text((x, y), ln, font=fnt, fill=fill)
-        y += leading
+def draw_lines(canvas, origin, lines, fnt, colour, step):
+    x, y = origin
+    for line in lines:
+        canvas.text((x, y), line, font=fnt, fill=colour)
+        y += step
     return y
 
 
-def kicker(draw, x, y, label, color):
-    f = font(SANS_B, 19)
-    draw.text((x, y), label, font=f, fill=color)
+def section_label(canvas, x, y, text, colour):
+    canvas.text((x, y), text, font=load_font("sans_b", 19), fill=colour)
     return y + 26
 
 
-def panel(draw, x, y, w, h, accent):
-    draw.rectangle([x, y, x + w - 1, y + h - 1], fill=CARD,
-                   outline=(200, 192, 172), width=1)
-    draw.rectangle([x, y, x + 5, y + h - 1], fill=accent)
+def card(canvas, x, y, w, h, accent):
+    canvas.rectangle([x, y, x + w - 1, y + h - 1],
+                     fill=PALETTE["card"], outline=PALETTE["edge"], width=1)
+    canvas.rectangle([x, y, x + 5, y + h - 1], fill=accent)
 
 
-# ---------------------------------------------------------------- icons
+# ------------------------------------------------------------------ artwork
 
-def icon_tunnel(d, x, y, s):
-    """Highway tunnel mouth with flame and smoke, scaled to box s x s."""
-    # mountain around the portal
-    d.polygon([(x, y + s * 0.95), (x + s * 0.50, y + s * 0.05),
-               (x + s, y + s * 0.95)], fill=(120, 116, 104))
-    # portal arch
-    d.pieslice([x + s * 0.22, y + s * 0.30, x + s * 0.78, y + s * 0.95],
-               180, 360, fill=(40, 40, 46))
-    d.rectangle([x + s * 0.22, y + s * 0.62, x + s * 0.78, y + s * 0.95],
-                fill=(40, 40, 46))
-    # road lines out of the tunnel
-    d.line([x + s * 0.38, y + s * 0.95, x + s * 0.30, y + s],
+def art_tunnel(c, x, y, s):
+    """Tunnel portal in a hillside, flame and smoke above it."""
+    c.polygon([(x, y + s), (x + s * 0.5, y + s * 0.02),
+               (x + s, y + s)], fill=(118, 112, 98))
+    c.pieslice([x + s * 0.2, y + s * 0.34, x + s * 0.8, y + s],
+               180, 360, fill=(38, 38, 44))
+    c.rectangle([x + s * 0.2, y + s * 0.66, x + s * 0.8, y + s],
+                fill=(38, 38, 44))
+    c.line([x + s * 0.36, y + s, x + s * 0.28, y + s * 1.0],
            fill=(255, 255, 255), width=3)
-    d.line([x + s * 0.62, y + s * 0.95, x + s * 0.70, y + s],
+    c.line([x + s * 0.64, y + s, x + s * 0.72, y + s * 1.0],
            fill=(255, 255, 255), width=3)
-    # flame rising from the portal
-    d.polygon([(x + s * 0.44, y + s * 0.42), (x + s * 0.56, y + s * 0.22),
-               (x + s * 0.62, y + s * 0.40), (x + s * 0.56, y + s * 0.42),
-               (x + s * 0.50, y + s * 0.30)], fill=(232, 119, 34))
-    d.polygon([(x + s * 0.46, y + s * 0.42), (x + s * 0.54, y + s * 0.32),
-               (x + s * 0.54, y + s * 0.42)], fill=(255, 200, 40))
-    # smoke
-    for cx, cy, r in [(0.30, 0.12, 0.07), (0.44, 0.06, 0.09),
-                      (0.62, 0.10, 0.08)]:
-        d.ellipse([x + s * (cx - r), y + s * (cy - r),
-                   x + s * (cx + r), y + s * (cy + r)], fill=(150, 146, 136))
+    c.polygon([(x + s * 0.42, y + s * 0.4), (x + s * 0.58, y + s * 0.14),
+               (x + s * 0.64, y + s * 0.36), (x + s * 0.5, y + s * 0.3)],
+              fill=(232, 119, 34))
+    c.polygon([(x + s * 0.46, y + s * 0.4), (x + s * 0.55, y + s * 0.28),
+               (x + s * 0.55, y + s * 0.4)], fill=(255, 200, 40))
+    for fx, fy, fr in [(0.28, 0.12, 0.07), (0.46, 0.05, 0.09),
+                       (0.64, 0.11, 0.08)]:
+        c.ellipse([x + s * (fx - fr), y + s * (fy - fr),
+                   x + s * (fx + fr), y + s * (fy + fr)],
+                  fill=(150, 146, 136))
 
 
-def icon_jet(d, x, y, s):
-    """Fighter jet over sea waves, scaled to box s x s."""
-    # waves
-    for wy in [0.78, 0.88]:
+def art_jet(c, x, y, s):
+    """Jet in profile above stylised waves, with a contrail."""
+    for wy in (0.8, 0.9):
         for k in range(3):
-            wx = x + s * (0.05 + k * 0.32)
-            d.arc([wx, y + s * wy, wx + s * 0.28, y + s * (wy + 0.14)],
-                  180, 360, fill=BLUE, width=4)
-    # fuselage
-    d.polygon([(x + s * 0.92, y + s * 0.42), (x + s * 0.55, y + s * 0.34),
-               (x + s * 0.08, y + s * 0.44), (x + s * 0.55, y + s * 0.50)],
-              fill=SLATE)
-    # main wing
-    d.polygon([(x + s * 0.48, y + s * 0.40), (x + s * 0.30, y + s * 0.14),
-               (x + s * 0.20, y + s * 0.16), (x + s * 0.38, y + s * 0.46)],
-              fill=(40, 60, 80))
-    # tail wing
-    d.polygon([(x + s * 0.16, y + s * 0.44), (x + s * 0.05, y + s * 0.24),
-               (x + s * 0.02, y + s * 0.26), (x + s * 0.10, y + s * 0.46)],
-              fill=(40, 60, 80))
-    # tail fin
-    d.polygon([(x + s * 0.14, y + s * 0.44), (x + s * 0.10, y + s * 0.26),
-               (x + s * 0.20, y + s * 0.28), (x + s * 0.24, y + s * 0.44)],
-              fill=(40, 60, 80))
-    # canopy
-    d.ellipse([x + s * 0.62, y + s * 0.36, x + s * 0.74, y + s * 0.44],
+            wx = x + s * (0.04 + k * 0.33)
+            c.arc([wx, y + s * wy, wx + s * 0.27, y + s * (wy + 0.13)],
+                  180, 360, fill=PALETTE["blue"], width=4)
+    # contrail trailing behind the jet
+    c.line([x + s * 0.02, y + s * 0.46, x + s * 0.3, y + s * 0.42],
+           fill=(170, 175, 185), width=3)
+    c.line([x + s * 0.06, y + s * 0.52, x + s * 0.3, y + s * 0.5],
+           fill=(200, 205, 212), width=2)
+    c.polygon([(x + s * 0.94, y + s * 0.4), (x + s * 0.52, y + s * 0.32),
+               (x + s * 0.06, y + s * 0.44), (x + s * 0.52, y + s * 0.5)],
+              fill=PALETTE["slate"])
+    c.polygon([(x + s * 0.5, y + s * 0.38), (x + s * 0.32, y + s * 0.12),
+               (x + s * 0.22, y + s * 0.14), (x + s * 0.4, y + s * 0.46)],
+              fill=(38, 58, 78))
+    c.polygon([(x + s * 0.18, y + s * 0.44), (x + s * 0.06, y + s * 0.22),
+               (x + s * 0.02, y + s * 0.26), (x + s * 0.12, y + s * 0.46)],
+              fill=(38, 58, 78))
+    c.polygon([(x + s * 0.16, y + s * 0.44), (x + s * 0.12, y + s * 0.24),
+               (x + s * 0.22, y + s * 0.28), (x + s * 0.26, y + s * 0.44)],
+              fill=(38, 58, 78))
+    c.ellipse([x + s * 0.62, y + s * 0.35, x + s * 0.74, y + s * 0.43],
               fill=(180, 220, 240))
 
 
-def icon_mine(d, x, y, s):
-    """Mountain with a mine entrance and crossed pickaxes, scaled s x s."""
-    # mountain
-    d.polygon([(x, y + s * 0.95), (x + s * 0.50, y + s * 0.08),
-               (x + s, y + s * 0.95)], fill=(110, 88, 66))
-    d.polygon([(x + s * 0.38, y + s * 0.30), (x + s * 0.50, y + s * 0.08),
-               (x + s * 0.62, y + s * 0.30)], fill=(240, 240, 235))
-    # mine entrance
-    d.pieslice([x + s * 0.38, y + s * 0.58, x + s * 0.62, y + s * 0.95],
+def art_mine(c, x, y, s):
+    """Copper-gold mine: mountain, dark adit, crossed picks."""
+    c.polygon([(x, y + s * 0.96), (x + s * 0.5, y + s * 0.06),
+               (x + s, y + s * 0.96)], fill=(110, 88, 66))
+    c.polygon([(x + s * 0.38, y + s * 0.28), (x + s * 0.5, y + s * 0.06),
+               (x + s * 0.62, y + s * 0.28)], fill=(240, 240, 235))
+    c.pieslice([x + s * 0.38, y + s * 0.58, x + s * 0.62, y + s * 0.96],
                180, 360, fill=(20, 16, 12))
-    d.rectangle([x + s * 0.38, y + s * 0.76, x + s * 0.62, y + s * 0.95],
+    c.rectangle([x + s * 0.38, y + s * 0.77, x + s * 0.62, y + s * 0.96],
                 fill=(20, 16, 12))
-    # crossed pickaxes
-    d.line([x + s * 0.10, y + s * 0.55, x + s * 0.42, y + s * 0.90],
-           fill=GOLD, width=5)
-    d.line([x + s * 0.90, y + s * 0.55, x + s * 0.58, y + s * 0.90],
-           fill=GOLD, width=5)
-    d.arc([x + s * 0.02, y + s * 0.44, x + s * 0.20, y + s * 0.62],
-          90, 270, fill=GOLD, width=5)
-    d.arc([x + s * 0.80, y + s * 0.44, x + s * 0.98, y + s * 0.62],
-          270, 90, fill=GOLD, width=5)
+    c.line([x + s * 0.08, y + s * 0.56, x + s * 0.42, y + s * 0.92],
+           fill=PALETTE["gold"], width=5)
+    c.line([x + s * 0.92, y + s * 0.56, x + s * 0.58, y + s * 0.92],
+           fill=PALETTE["gold"], width=5)
+    c.arc([x + s * 0.0, y + s * 0.44, x + s * 0.18, y + s * 0.62],
+          90, 270, fill=PALETTE["gold"], width=5)
+    c.arc([x + s * 0.82, y + s * 0.44, x + s * 1.0, y + s * 0.62],
+          270, 90, fill=PALETTE["gold"], width=5)
 
 
-def icon_atom(d, x, y, s):
-    """Atom: nucleus with three orbits, scaled to box s x s."""
-    cx, cy = x + s * 0.50, y + s * 0.50
-    # orbits
-    d.ellipse([x + s * 0.06, y + s * 0.38, x + s * 0.94, y + s * 0.62],
-              outline=SLATE, width=4)
-    d.ellipse([x + s * 0.38, y + s * 0.06, x + s * 0.62, y + s * 0.94],
-              outline=SLATE, width=4)
-    d.ellipse([x + s * 0.16, y + s * 0.16, x + s * 0.84, y + s * 0.84],
+def art_atom(c, x, y, s):
+    """Nucleus circled by three electron orbits."""
+    cx, cy = x + s * 0.5, y + s * 0.5
+    c.ellipse([x + s * 0.05, y + s * 0.38, x + s * 0.95, y + s * 0.62],
+              outline=PALETTE["slate"], width=4)
+    c.ellipse([x + s * 0.38, y + s * 0.05, x + s * 0.62, y + s * 0.95],
+              outline=PALETTE["slate"], width=4)
+    c.ellipse([x + s * 0.15, y + s * 0.15, x + s * 0.85, y + s * 0.85],
               outline=(140, 160, 180), width=3)
-    # electrons
-    for ex, ey in [(0.90, 0.50), (0.50, 0.10), (0.22, 0.78)]:
-        d.ellipse([x + s * ex - 6, y + s * ey - 6,
-                   x + s * ex + 6, y + s * ey + 6], fill=RED)
-    # nucleus
-    d.ellipse([cx - 13, cy - 13, cx + 13, cy + 13], fill=CRIMSON)
+    for ex, ey in [(0.92, 0.5), (0.5, 0.08), (0.2, 0.8)]:
+        c.ellipse([x + s * ex - 6, y + s * ey - 6,
+                   x + s * ex + 6, y + s * ey + 6],
+                  fill=PALETTE["red"])
+    c.ellipse([cx - 13, cy - 13, cx + 13, cy + 13],
+              fill=PALETTE["crimson"])
 
 
-def icon_ukraine(d, x, y, s):
-    """Candle flame + flag at half-mast (blue over yellow)."""
-    # flag pole, flag lowered to half
-    px = x + s * 0.62
-    d.rectangle([px, y + s * 0.05, px + 4, y + s * 0.95], fill=INK)
-    d.polygon([(px + 4, y + s * 0.30), (px + s * 0.38, y + s * 0.30),
-               (px + s * 0.38, y + s * 0.52), (px + 4, y + s * 0.52)],
-              fill=(0, 87, 183))
-    d.polygon([(px + 4, y + s * 0.52), (px + s * 0.38, y + s * 0.52),
-               (px + s * 0.38, y + s * 0.74), (px + 4, y + s * 0.74)],
-              fill=(255, 215, 0))
-    # candle
-    cx = x + s * 0.10
-    d.polygon([(cx + s * 0.10, y + s * 0.02), (cx + s * 0.22, y + s * 0.16),
-               (cx + s * 0.10, y + s * 0.30), (cx - s * 0.02, y + s * 0.16)],
+def art_kyiv(c, x, y, s):
+    """Mourning candle beside a flag flown at half-mast."""
+    pole = x + s * 0.64
+    c.rectangle([pole, y + s * 0.04, pole + 4, y + s * 0.96],
+                fill=PALETTE["ink"])
+    c.rectangle([pole + 4, y + s * 0.3, pole + s * 0.38, y + s * 0.52],
+                fill=(0, 87, 183))
+    c.rectangle([pole + 4, y + s * 0.52, pole + s * 0.38, y + s * 0.74],
+                fill=(255, 215, 0))
+    cx = x + s * 0.08
+    c.polygon([(cx + s * 0.1, y + s * 0.02), (cx + s * 0.22, y + s * 0.16),
+               (cx + s * 0.1, y + s * 0.3), (cx - s * 0.02, y + s * 0.16)],
               fill=(255, 170, 0))
-    d.rectangle([cx, y + s * 0.34, cx + s * 0.20, y + s * 0.92],
-                fill=(240, 235, 220), outline=INK, width=2)
-    d.rectangle([cx - s * 0.06, y + s * 0.92, cx + s * 0.26, y + s * 0.97],
-                fill=INK)
+    c.rectangle([cx, y + s * 0.34, cx + s * 0.2, y + s * 0.92],
+                fill=(240, 235, 220), outline=PALETTE["ink"], width=2)
+    c.rectangle([cx - s * 0.06, y + s * 0.92, cx + s * 0.26, y + s * 0.97],
+                fill=PALETTE["ink"])
 
 
-def draw():
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
-    MX = 30  # side margin
-    CW = W - 2 * MX  # 964
+# ------------------------------------------------------------------ stories
+
+LEAD = {
+    "label": "CHINA  ·  DISASTER",
+    "colour": PALETTE["red"],
+    "headline": "Tunnel fire kills 26 in Fujian",
+    "body": ("A truck catches fire in a highway tunnel in Fujian province; "
+             "26 people are killed in one of China's worst tunnel disasters."),
+    "art": art_tunnel,
+    "figure": "26",
+    "figure_note": "KILLED",
+}
+
+STORIES = [
+    {
+        "label": "USA  ·  DEFENCE",
+        "colour": PALETTE["blue"],
+        "headline": "F-16 down in the Strait of Hormuz",
+        "body": ("A US fighter crashes near the strait; its pilot is rescued "
+                 "as US-Iran tensions run high."),
+        "art": art_jet,
+    },
+    {
+        "label": "PAKISTAN  ·  SECURITY",
+        "colour": PALETTE["crimson"],
+        "headline": "Gunmen storm Reko Diq mine",
+        "body": ("Five killed and hostages seized at a copper-gold mine in "
+                 "Balochistan, two of them Australian."),
+        "art": art_mine,
+    },
+    {
+        "label": "RUSSIA  ·  NUCLEAR",
+        "colour": PALETTE["teal"],
+        "headline": "Blast kills five at nuclear centre",
+        "body": ("An explosion at the Sarov weapons research centre kills "
+                 "five; cause under investigation."),
+        "art": art_atom,
+    },
+    {
+        "label": "UKRAINE  ·  WAR",
+        "colour": PALETTE["slate"],
+        "headline": "Missile hits Kyiv shopping mall",
+        "body": ("A Russian strike on the Oasis mall kills four and wounds "
+                 "12 in the capital."),
+        "art": art_kyiv,
+    },
+]
+
+TICKER = [
+    ("SPACE", "China's Tianwen-2 samples asteroid Kamo'oalewa"),
+    ("HEALTH", "HIV drug lenacapavir reaches Zambia at about $40 a year"),
+    ("MARKETS", "Stocks slide worldwide: Nasdaq -2.4%, Nikkei -2.7%, "
+                "S&P 500 -1.5%"),
+]
+
+
+def build_page():
+    img = Image.new("RGB", (PAGE, PAGE), PALETTE["paper"])
+    c = ImageDraw.Draw(img)
+    ink = PALETTE["ink"]
 
     # ---------------------------------------------------------- masthead
-    y = 26
-    d.text((W // 2, y), "THE WORLD IN ONE PICTURE",
-           font=font(SANS_B, 25), fill=RED, anchor="ma")
-    y += 34
-    d.text((W // 2, y), "SATURDAY, 5 DECEMBER 2026",
-           font=font(SERIF_B, 56), fill=INK, anchor="ma")
-    y += 72
-    d.text((W // 2, y), "The day's world news — as reported on 5 December 2026",
-           font=font(SANS, 22), fill=MUTED, anchor="ma")
-    y += 36
-    d.line([MX, y, W - MX, y], fill=INK, width=3)
-    d.line([MX, y + 6, W - MX, y + 6], fill=INK, width=1)
+    top = 26
+    c.text((PAGE // 2, top), "THE WORLD IN ONE PICTURE",
+           font=load_font("sans_b", 25), fill=PALETTE["red"], anchor="ma")
+    top += 34
+    c.text((PAGE // 2, top), "SATURDAY, 5 DECEMBER 2026",
+           font=load_font("serif_b", 56), fill=ink, anchor="ma")
+    top += 72
+    c.text((PAGE // 2, top),
+           "The day's world news — as reported on 5 December 2026",
+           font=load_font("sans", 22), fill=PALETTE["muted"], anchor="ma")
+    top += 36
+    c.line([MARGIN, top, PAGE - MARGIN, top], fill=ink, width=3)
+    c.line([MARGIN, top + 6, PAGE - MARGIN, top + 6], fill=ink, width=1)
 
-    # ---------------------------------------------------------- lead: Fujian
-    y = 186
-    LH = 272
-    panel(d, MX, y, CW, LH, RED)
-    tx = MX + 26
-    ty = y + 16
-    ty = kicker(d, tx, ty, "CHINA  ·  DISASTER", RED)
-    hf = font(SANS_B, 42)
-    for ln in wrap(d, "Tunnel fire kills 26 in Fujian", hf, 590):
-        d.text((tx, ty), ln, font=hf, fill=INK)
+    # ---------------------------------------------------------- lead story
+    lead_y = 186
+    lead_h = 272
+    card(c, MARGIN, lead_y, CONTENT, lead_h, LEAD["colour"])
+    tx = MARGIN + 26
+    ty = lead_y + 16
+    ty = section_label(c, tx, ty, LEAD["label"], LEAD["colour"])
+    head_f = load_font("sans_b", 42)
+    for line in wrap_text(c, LEAD["headline"], head_f, 590):
+        c.text((tx, ty), line, font=head_f, fill=ink)
         ty += 50
-    bf = font(SANS, 23)
-    body = ("A truck catches fire in a highway tunnel in Fujian province; "
-            "26 people are killed in one of China's worst tunnel disasters.")
+    body_f = load_font("sans", 23)
     ty += 4
-    text_block(d, (tx, ty), wrap(d, body, bf, 590), bf, INK, 30)
-    # illustration + death toll
-    ix = MX + CW - 330
-    icon_tunnel(d, ix, y + 20, 170)
-    d.text((ix + 10, y + 198), "26",
-           font=font(SANS_B, 44), fill=RED)
-    d.text((ix + 14, y + 198 + 52), "KILLED",
-           font=font(SANS_B, 16), fill=MUTED)
+    draw_lines(c, (tx, ty), wrap_text(c, LEAD["body"], body_f, 590),
+               body_f, ink, 30)
+    art_x = MARGIN + CONTENT - 330
+    LEAD["art"](c, art_x, lead_y + 20, 170)
+    c.text((art_x + 10, lead_y + 198), LEAD["figure"],
+           font=load_font("sans_b", 44), fill=PALETTE["red"])
+    c.text((art_x + 14, lead_y + 250), LEAD["figure_note"],
+           font=load_font("sans_b", 16), fill=PALETTE["muted"])
 
-    # ---------------------------------------------------------- rows of two
-    def story(x, yy, w, h, accent, kick, head, body, icon):
-        panel(d, x, yy, w, h, accent)
-        tx2 = x + 24
-        ty2 = yy + 14
-        ty2 = kicker(d, tx2, ty2, kick, accent)
-        hf2 = font(SANS_B, 27)
-        for ln in wrap(d, head, hf2, w - 190)[:3]:
-            d.text((tx2, ty2), ln, font=hf2, fill=INK)
+    # ---------------------------------------------------------- story grid
+    cell_w = (CONTENT - 20) // 2
+    cell_h = 214
+    grid_y = lead_y + lead_h + 14
+    for i, story in enumerate(STORIES):
+        col, row = i % 2, i // 2
+        sx = MARGIN + col * (cell_w + 20)
+        sy = grid_y + row * (cell_h + 14)
+        card(c, sx, sy, cell_w, cell_h, story["colour"])
+        tx2 = sx + 24
+        ty2 = section_label(c, tx2, sy + 14, story["label"],
+                            story["colour"])
+        h_f = load_font("sans_b", 27)
+        for line in wrap_text(c, story["headline"], h_f,
+                              cell_w - 190)[:3]:
+            c.text((tx2, ty2), line, font=h_f, fill=ink)
             ty2 += 33
-        bf2 = font(SANS, 19)
-        ty2 += 2
-        text_block(d, (tx2, ty2), wrap(d, body, bf2, w - 190)[:3], bf2,
-                   INK, 24)
-        icon(d, x + w - 150, yy + h - 122, 116)
-
-    PW = (CW - 20) // 2  # 472
-    PH = 214
-    y2 = y + LH + 14
-    story(MX, y2, PW, PH, BLUE, "USA  ·  DEFENCE",
-          "F-16 down in the Strait of Hormuz",
-          "A US fighter crashes near the strait; its pilot is rescued "
-          "as US-Iran tensions run high.",
-          icon_jet)
-    story(MX + PW + 20, y2, PW, PH, CRIMSON, "PAKISTAN  ·  SECURITY",
-          "Gunmen storm Reko Diq mine",
-          "Five killed and hostages seized at a copper-gold mine in "
-          "Balochistan, two of them Australian.",
-          icon_mine)
-    y3 = y2 + PH + 14
-    story(MX, y3, PW, PH, TEAL, "RUSSIA  ·  NUCLEAR",
-          "Blast kills five at nuclear centre",
-          "An explosion at the Sarov weapons research centre kills "
-          "five; cause under investigation.",
-          icon_atom)
-    story(MX + PW + 20, y3, PW, PH, SLATE, "UKRAINE  ·  WAR",
-          "Missile hits Kyiv shopping mall",
-          "A Russian strike on the Oasis mall kills four and wounds "
-          "12 in the capital.",
-          icon_ukraine)
+        b_f = load_font("sans", 19)
+        draw_lines(c, (tx2, ty2 + 2),
+                   wrap_text(c, story["body"], b_f, cell_w - 190)[:3],
+                   b_f, ink, 24)
+        story["art"](c, sx + cell_w - 150, sy + cell_h - 122, 116)
 
     # ---------------------------------------------------------- ticker strip
-    y4 = y3 + PH + 14
-    TH = 72
-    d.rectangle([MX, y4, MX + CW - 1, y4 + TH - 1], fill=(27, 27, 27))
-    items = [
-        ("SPACE", "China's Tianwen-2 samples asteroid Kamo'oalewa"),
-        ("HEALTH", "HIV drug lenacapavir reaches Zambia at about "
-                   "$40 a year"),
-        ("MARKETS", "Stocks slide worldwide: Nasdaq -2.4%, Nikkei "
-                    "-2.7%, S&P 500 -1.5%"),
-    ]
-    col_w = CW // 3
-    tf = font(SANS, 16)
-    tfb = font(SANS_B, 16)
-    for i, (tag, txt) in enumerate(items):
-        cx = MX + i * col_w + 16
+    tick_y = grid_y + 2 * cell_h + 14
+    tick_h = 72
+    c.rectangle([MARGIN, tick_y, MARGIN + CONTENT - 1, tick_y + tick_h - 1],
+                fill=PALETTE["dark"])
+    col_w = CONTENT // 3
+    tag_f = load_font("sans_b", 16)
+    txt_f = load_font("sans", 16)
+    for i, (tag, txt) in enumerate(TICKER):
+        cx = MARGIN + i * col_w + 16
         if i:
-            d.line([MX + i * col_w, y4 + 10, MX + i * col_w, y4 + TH - 10],
+            c.line([MARGIN + i * col_w, tick_y + 10,
+                    MARGIN + i * col_w, tick_y + tick_h - 10],
                    fill=(90, 90, 90), width=1)
-        lines = wrap(d, txt, tf, col_w - 32)
-        ly = y4 + 10
-        d.text((cx, ly), tag, font=tfb, fill=GOLD)
-        ly += 21
-        text_block(d, (cx, ly), lines[:2], tf, (240, 240, 240), 19)
+        ly = tick_y + 10
+        c.text((cx, ly), tag, font=tag_f, fill=PALETTE["gold"])
+        draw_lines(c, (cx, ly + 21),
+                   wrap_text(c, txt, txt_f, col_w - 32)[:2],
+                   txt_f, (240, 240, 240), 19)
 
-    # footer
-    d.text((W // 2, y4 + TH + 8),
+    c.text((PAGE // 2, tick_y + tick_h + 8),
            "All stories as reported on Saturday 5 December 2026",
-           font=font(SANS, 15), fill=MUTED, anchor="ma")
+           font=load_font("sans", 15), fill=PALETTE["muted"], anchor="ma")
     return img
 
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "entry.png"
-    img = draw()
-    img.save(out, format="PNG", compress_level=6)
+    build_page().save(out, format="PNG", compress_level=6)
     print(out)
 
 

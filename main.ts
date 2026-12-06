@@ -1,21 +1,25 @@
-// News-image entry (Node 22, standard library only): the entry is the
-// entry.png beside this file, drawn by draw_news.py from the news reported
-// on Saturday 5 December 2026, and this program copies it to the output
-// directory. Run locally with:
+// Entry program for the news-image-20261205 bounty (Node 22, standard
+// library only). The picture for Saturday 5 December 2026 lives next to
+// this file as entry.png (drawn ahead of time by draw_news.py); this
+// program writes those exact bytes to the grader's output directory.
+// Run locally with:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { copyFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const src = new URL('./entry.png', import.meta.url);
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const dst = join(outDir, 'entry.png');
+const here = dirname(fileURLToPath(import.meta.url));
+const destination = join(process.env.MAKEFUN_OUTPUT_DIR ?? '/output',
+                         'entry.png');
 
-copyFileSync(src, dst);
+mkdirSync(dirname(destination), { recursive: true });
+const bytes = readFileSync(join(here, 'entry.png'));
+writeFileSync(destination, bytes);
+console.log(`wrote ${destination} (${bytes.length} bytes)`);
 
-// Local feedback only: the gate refuses a picture past 1 MiB or
-// 1024x1024, so say so on stderr instead of failing silently.
-const bytes = statSync(dst).size;
-if (bytes > 1048576) {
-  console.error(`entry.png is ${bytes} bytes (max 1048576)`);
+// Local feedback only: the gate refuses a picture past 1 MiB, so say so
+// on stderr instead of failing silently.
+if (bytes.length > 1048576) {
+  console.error(`entry.png is ${bytes.length} bytes (max 1048576)`);
 }
